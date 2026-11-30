@@ -24,15 +24,18 @@ add_library(raftkv
   src/kv/server.cpp
   src/sim/linearizability.cpp
   src/sim/cluster.cpp
+  src/net/wire.cpp
+  src/net/runtime.cpp
 )
 target_include_directories(raftkv PUBLIC src)
 target_compile_options(raftkv PRIVATE ${RAFTKV_WARNINGS})
 
-add_executable(raftkv_sim tools/raftkv_sim.cpp)
-target_link_libraries(raftkv_sim PRIVATE raftkv)
-target_compile_options(raftkv_sim PRIVATE ${RAFTKV_WARNINGS})
 find_package(Threads REQUIRED)
-target_link_libraries(raftkv_sim PRIVATE Threads::Threads)
+foreach(tool raftkv_server raftkv_cli raftkv_sim)
+  add_executable(${tool} tools/${tool}.cpp)
+  target_link_libraries(${tool} PRIVATE raftkv Threads::Threads)
+  target_compile_options(${tool} PRIVATE ${RAFTKV_WARNINGS})
+endforeach()
 
 include(CTest)
 if(BUILD_TESTING)
@@ -49,6 +52,7 @@ if(BUILD_TESTING)
     test/linearizability_test.cpp
     test/simulation_test.cpp
     test/file_storage_test.cpp
+    test/wire_test.cpp
   )
   target_link_libraries(raftkv_tests PRIVATE raftkv GTest::gtest_main)
   target_compile_options(raftkv_tests PRIVATE ${RAFTKV_WARNINGS})
@@ -69,4 +73,8 @@ if(BUILD_TESTING)
   add_test(NAME sim_one_entry_per_append COMMAND raftkv_sim --seeds 1-${sweep_small} --max-entries 1)
   add_test(NAME sim_crash_after_transition
            COMMAND raftkv_sim --seeds 1-${sweep_large} --crash-after-transition 0.2 --max-entries 1)
+
+  # Three real server processes on localhost, killed and restarted.
+  add_test(NAME e2e_cluster COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test/e2e/cluster_test.sh ${CMAKE_CURRENT_BINARY_DIR})
+  set_tests_properties(e2e_cluster PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
 endif()
