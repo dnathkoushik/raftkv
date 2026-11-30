@@ -154,6 +154,22 @@ TEST(Election, CandidateStartsElectionWithNewTermAndSelfVote) {
     EXPECT_EQ(payloadsOf<RequestVote>(n.takeReady().messages).size(), 2u);
 }
 
+TEST(Election, CandidateRetriesVoteRequestsThatGotNoAnswer) {
+    MemoryStorage s;
+    RaftNode n(1, {2, 3, 4, 5}, s, testConfig(), 1);
+    for (int t = 0; t < 20 && n.role() != Role::Candidate; ++t) n.tick();
+    ASSERT_EQ(n.role(), Role::Candidate);
+    n.takeReady();  // every request is lost
+    n.step(msg(2, 1, n.term(), RequestVoteReply{true}));
+    for (int t = 0; t < testConfig().heartbeatTicks; ++t) n.tick();
+    std::set<NodeId> asked;
+    for (const Message& m : n.takeReady().messages) {
+        if (std::holds_alternative<RequestVote>(m.payload)) asked.insert(m.to);
+    }
+    EXPECT_EQ(asked, (std::set<NodeId>{3, 4, 5}));  // not node 2, which already voted
+    EXPECT_EQ(n.role(), Role::Candidate);
+}
+
 TEST(Election, ElectionTimeoutIsRandomisedWithinRange) {
     std::set<int> timeouts;
     for (uint64_t seed = 0; seed < 50; ++seed) {

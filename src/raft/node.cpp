@@ -58,7 +58,19 @@ void RaftNode::tick() {
     // Figure 2, Followers: "If election timeout elapses without receiving
     // AppendEntries RPC from current leader or granting vote to candidate:
     // convert to candidate." Candidates restart the election the same way.
-    if (++electionElapsed_ >= electionTimeout_) becomeCandidate();
+    if (++electionElapsed_ >= electionTimeout_) {
+        becomeCandidate();
+        return;
+    }
+    // Section 5.1: "Servers retry RPCs if they do not receive a response in
+    // a timely manner." A candidate asks again every heartbeat interval
+    // instead of waiting for the next election when a request is lost.
+    if (role_ == Role::Candidate && ++heartbeatElapsed_ >= config_.heartbeatTicks) {
+        heartbeatElapsed_ = 0;
+        for (Progress& p : peers_) {
+            if (!p.voteGranted) send(p.peer, RequestVote{lastIndex(), lastTerm()});
+        }
+    }
 }
 
 void RaftNode::step(const Message& m) {
@@ -133,6 +145,7 @@ void RaftNode::becomeCandidate() {
     leader_ = kNoNode;
     setTermAndVote(term_ + 1, id_);
     resetElectionTimer();
+    heartbeatElapsed_ = 0;
     for (Progress& p : peers_) p.voteGranted = false;
     if (isQuorum(1)) {
         becomeLeader();
