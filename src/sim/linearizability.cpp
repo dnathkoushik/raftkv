@@ -3,6 +3,7 @@
 #include "sim/linearizability.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <map>
 #include <sstream>
 #include <unordered_map>
@@ -32,10 +33,10 @@ public:
     // search hit the state limit before deciding.
     bool run() {
         std::vector<uint64_t> linearized((ops_.size() + 63) / 64, 0);
-        std::string state;  // an absent key reads as ""
+        uint32_t state = intern("");  // an absent key reads as ""
         struct Frame {
             std::size_t call;
-            std::string stateBefore;
+            uint32_t stateBefore;
         };
         std::vector<Frame> stack;
         std::size_t e = events_[kHead].next;
@@ -50,12 +51,12 @@ public:
             }
             const Event& ev = events_[e];
             if (ev.isCall) {
-                std::string next;
-                if (step(*ops_[ev.op], state, next)) {
+                const uint32_t next = step(ev.op, state);
+                if (next != kRejected) {
                     setBit(linearized, ev.op, true);
                     if (cache_.insert(linearized, next)) {
                         stack.push_back(Frame{e, state});
-                        state = std::move(next);
+                        state = next;
                         lift(e);
                         e = events_[kHead].next;
                         continue;
@@ -67,9 +68,9 @@ public:
                 // The earliest remaining return belongs to an operation we
                 // could not place before it: undo the last choice.
                 if (stack.empty()) return false;
-                Frame f = std::move(stack.back());
+                const Frame f = stack.back();
                 stack.pop_back();
-                state = std::move(f.stateBefore);
+                state = f.stateBefore;
                 setBit(linearized, events_[f.call].op, false);
                 unlift(f.call);
                 e = events_[f.call].next;
@@ -84,16 +85,30 @@ private:
     static constexpr std::size_t kHead = 0;
     static constexpr std::size_t kTail = 1;
 
-    // The model: a single register holding the key's value.
-    static bool step(const Operation& op, const std::string& state, std::string& next) {
-        switch (op.type) {
-            case kv::OpType::Get:
-                next = state;
-                return op.output == state;
-            case kv::OpType::Put: next = op.input; return true;
-            case kv::OpType::Append: next = state + op.input; return true;
+    // The model: a single register holding the key's value. Each distinct
+    // value is interned once and each (value, operation) transition is
+    // computed once, so the search itself only moves integers around.
+    static constexpr uint32_t kRejected = UINT32_MAX;
+
+    uint32_t intern(const std::string& v) {
+        auto [it, inserted] = stateIds_.emplace(v, static_cast<uint32_t>(states_.size()));
+        if (inserted) states_.push_back(v);
+        return it->second;
+    }
+
+    uint32_t step(std::size_t op, uint32_t state) {
+        const uint64_t key = (static_cast<uint64_t>(state) << 32) | op;
+        auto it = transitions_.find(key);
+        if (it != transitions_.end()) return it->second;
+        const Operation& o = *ops_[op];
+        uint32_t next = kRejected;
+        switch (o.type) {
+            case kv::OpType::Get: next = o.output == states_[state] ? state : kRejected; break;
+            case kv::OpType::Put: next = intern(o.input); break;
+            case kv::OpType::Append: next = intern(states_[state] + o.input); break;
         }
-        return false;
+        transitions_.emplace(key, next);
+        return next;
     }
 
     void build() {
@@ -162,23 +177,26 @@ private:
     // same model state has the same future, so it is explored once.
     class Cache {
     public:
-        bool insert(const std::vector<uint64_t>& bits, const std::string& state) {
-            uint64_t h = std::hash<std::string>{}(state);
+        bool insert(const std::vector<uint64_t>& bits, uint32_t state) {
+            uint64_t h = state * 0x9e3779b97f4a7c15ull;
             for (uint64_t w : bits) h = (h ^ w) * 0x100000001b3ull + (h >> 17);
             auto& bucket = buckets_[h];
             for (const auto& [b, s] : bucket) {
-                if (b == bits && s == state) return false;
+                if (s == state && b == bits) return false;
             }
             bucket.emplace_back(bits, state);
             return true;
         }
 
     private:
-        std::unordered_map<uint64_t, std::vector<std::pair<std::vector<uint64_t>, std::string>>> buckets_;
+        std::unordered_map<uint64_t, std::vector<std::pair<std::vector<uint64_t>, uint32_t>>> buckets_;
     };
 
     std::vector<const Operation*> ops_;
     std::vector<Event> events_;
+    std::vector<std::string> states_;
+    std::unordered_map<std::string, uint32_t> stateIds_;
+    std::unordered_map<uint64_t, uint32_t> transitions_;
     Cache cache_;
     std::size_t maxStates_;
     std::size_t explored_ = 0;
