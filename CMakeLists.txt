@@ -22,9 +22,16 @@ add_library(raftkv
   src/kv/state_machine.cpp
   src/kv/server.cpp
   src/sim/linearizability.cpp
+  src/sim/cluster.cpp
 )
 target_include_directories(raftkv PUBLIC src)
 target_compile_options(raftkv PRIVATE ${RAFTKV_WARNINGS})
+
+add_executable(raftkv_sim tools/raftkv_sim.cpp)
+target_link_libraries(raftkv_sim PRIVATE raftkv)
+target_compile_options(raftkv_sim PRIVATE ${RAFTKV_WARNINGS})
+find_package(Threads REQUIRED)
+target_link_libraries(raftkv_sim PRIVATE Threads::Threads)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -39,9 +46,25 @@ if(BUILD_TESTING)
     test/raft_test.cpp
     test/kv_test.cpp
     test/linearizability_test.cpp
+    test/simulation_test.cpp
   )
   target_link_libraries(raftkv_tests PRIVATE raftkv GTest::gtest_main)
   target_compile_options(raftkv_tests PRIVATE ${RAFTKV_WARNINGS})
   include(GoogleTest)
   gtest_discover_tests(raftkv_tests DISCOVERY_TIMEOUT 60)
+
+  # A wider sweep than the unit tests run. Sanitizer builds run the
+  # simulator about ten times slower, so they sweep a fifth of the seeds.
+  if(RAFTKV_SANITIZE)
+    set(sweep 100)
+  else()
+    set(sweep 500)
+  endif()
+  math(EXPR sweep_small "${sweep} * 3 / 5")
+  math(EXPR sweep_large "${sweep} * 2")
+  add_test(NAME sim_5_nodes COMMAND raftkv_sim --seeds 1-${sweep})
+  add_test(NAME sim_3_nodes COMMAND raftkv_sim --seeds 1-${sweep} --nodes 3)
+  add_test(NAME sim_one_entry_per_append COMMAND raftkv_sim --seeds 1-${sweep_small} --max-entries 1)
+  add_test(NAME sim_crash_after_transition
+           COMMAND raftkv_sim --seeds 1-${sweep_large} --crash-after-transition 0.2 --max-entries 1)
 endif()
