@@ -18,6 +18,7 @@ set(RAFTKV_WARNINGS -Wall -Wextra -Wpedantic -Werror)
 
 add_library(raftkv
   src/raft/node.cpp
+  src/raft/file_storage.cpp
   src/kv/command.cpp
   src/kv/state_machine.cpp
   src/kv/server.cpp
@@ -47,6 +48,7 @@ if(BUILD_TESTING)
     test/kv_test.cpp
     test/linearizability_test.cpp
     test/simulation_test.cpp
+    test/file_storage_test.cpp
   )
   target_link_libraries(raftkv_tests PRIVATE raftkv GTest::gtest_main)
   target_compile_options(raftkv_tests PRIVATE ${RAFTKV_WARNINGS})
