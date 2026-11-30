@@ -37,3 +37,18 @@ jobs:
         run: cmake --build build --parallel
       - name: Test
         run: ctest --test-dir build --output-on-failure --parallel 4
+
+  mutation:
+    name: mutation (simulator must catch injected bugs)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build GoogleTest
+        run: |
+          cmake -S . -B build
+          cmake --build build --target gtest gtest_main --parallel
+      - name: Run mutants
+        run: |
+          python3 test/mutation/run_mutants.py --seeds 1-1000 \
+            --gtest-inc build/_deps/googletest-src/googletest/include \
+            --gtest-lib build/lib
