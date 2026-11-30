@@ -21,6 +21,7 @@ add_library(raftkv
   src/kv/command.cpp
   src/kv/state_machine.cpp
   src/kv/server.cpp
+  src/sim/linearizability.cpp
 )
 target_include_directories(raftkv PUBLIC src)
 target_compile_options(raftkv PRIVATE ${RAFTKV_WARNINGS})
@@ -37,6 +38,7 @@ if(BUILD_TESTING)
   add_executable(raftkv_tests
     test/raft_test.cpp
     test/kv_test.cpp
+    test/linearizability_test.cpp
   )
   target_link_libraries(raftkv_tests PRIVATE raftkv GTest::gtest_main)
   target_compile_options(raftkv_tests PRIVATE ${RAFTKV_WARNINGS})
