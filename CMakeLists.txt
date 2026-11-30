@@ -18,6 +18,9 @@ set(RAFTKV_WARNINGS -Wall -Wextra -Wpedantic -Werror)
 
 add_library(raftkv
   src/raft/node.cpp
+  src/kv/command.cpp
+  src/kv/state_machine.cpp
+  src/kv/server.cpp
 )
 target_include_directories(raftkv PUBLIC src)
 target_compile_options(raftkv PRIVATE ${RAFTKV_WARNINGS})
@@ -33,6 +36,7 @@ if(BUILD_TESTING)
 
   add_executable(raftkv_tests
     test/raft_test.cpp
+    test/kv_test.cpp
   )
   target_link_libraries(raftkv_tests PRIVATE raftkv GTest::gtest_main)
   target_compile_options(raftkv_tests PRIVATE ${RAFTKV_WARNINGS})
